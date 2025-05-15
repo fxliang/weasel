@@ -49,6 +49,10 @@ jobs:
           submodules: true
           fetch-depth: 0
 
+      - name: Fetch all tags
+        run: |
+          git remote add rime https://github.com/rime/weasel.git
+          git fetch rime --tags -f
       - name: Configure build environment
         shell: bash
         run: |
