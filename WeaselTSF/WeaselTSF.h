@@ -196,6 +196,10 @@ class WeaselTSF : public ITfTextInputProcessorEx,
   void _Reconnect();
   std::wstring _GetRootDir();
 
+  // FocusIn/FocusOut 去重：OnSetFocus(BOOL) 与 ITfThreadFocusSink 可能同时触发
+  void _NotifyFocusIn();
+  void _NotifyFocusOut();
+
   bool isImmersive() const {
     return (_activateFlags & TF_TMF_IMMERSIVEMODE) != 0;
   }
@@ -228,6 +232,7 @@ class WeaselTSF : public ITfTextInputProcessorEx,
 
   /* Weasel Related */
   weasel::Client m_client;
+  UINT _focus_session = 0;
   DWORD _activateFlags;
 
   /* IME status */

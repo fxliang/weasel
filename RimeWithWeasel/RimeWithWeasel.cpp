@@ -345,17 +345,94 @@ bool RimeWithWeaselHandler::ChangePage(bool backward,
   return res;
 }
 
+bool RimeWithWeaselHandler::_GetFocusAnchorRect(WeaselSessionId ipc_id,
+                                                RECT& anchor) {
+  HWND fg = ::GetForegroundWindow();
+  RECT fg_rect{};
+  const bool has_fg = fg && ::IsWindow(fg) && ::GetWindowRect(fg, &fg_rect);
+  const HMONITOR fg_monitor =
+      has_fg ? MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST) : nullptr;
+  const auto on_fg_monitor = [fg_monitor](const RECT& rc) {
+    return !fg_monitor ||
+           MonitorFromRect(&rc, MONITOR_DEFAULTTONEAREST) == fg_monitor;
+  };
+
+  // Keep the last caret position reported by the target session, but only if
+  // it belongs to the foreground window's monitor. A stale position from
+  // another monitor is the main reason tips end up on the previous screen.
+  if (ipc_id) {
+    SessionStatus& session_status = get_session_status(ipc_id);
+    if (session_status.has_input_pos &&
+        on_fg_monitor(session_status.input_pos)) {
+      anchor = session_status.input_pos;
+      return true;
+    }
+  }
+
+  // Ask the foreground window's UI thread for its real caret. This is the
+  // caret of the app the user just switched to, and unlike GetCursorPos it
+  // never makes the tip follow the mouse.
+  if (has_fg) {
+    GUITHREADINFO gti{};
+    gti.cbSize = sizeof(gti);
+    const DWORD fg_thread = ::GetWindowThreadProcessId(fg, nullptr);
+    if (fg_thread && ::GetGUIThreadInfo(fg_thread, &gti) && gti.hwndCaret) {
+      RECT rc = gti.rcCaret;
+      if (rc.right > rc.left || rc.bottom > rc.top) {
+        anchor = RECT{rc.left, rc.bottom, rc.left, rc.bottom};
+        if (on_fg_monitor(anchor))
+          return true;
+      }
+    }
+  }
+
+  // Last resort: pin the tip to the foreground window so it can never land on
+  // another monitor.
+  if (has_fg) {
+    const int x = (fg_rect.left + fg_rect.right) / 2;
+    const int y = fg_rect.top + (fg_rect.bottom - fg_rect.top) / 4;
+    anchor = RECT{x, y, x, y};
+    return true;
+  }
+
+  POINT cursor{};
+  if (::GetCursorPos(&cursor)) {
+    anchor = RECT{cursor.x, cursor.y, cursor.x, cursor.y};
+    return true;
+  }
+  return false;
+}
+
 void RimeWithWeaselHandler::FocusIn(DWORD client_caps, WeaselSessionId ipc_id) {
   DLOG(INFO) << "Focus in: ipc_id = " << ipc_id
              << ", client_caps = " << client_caps;
   if (m_disabled)
     return;
-  _UpdateUI(ipc_id);
-  m_active_session = ipc_id;
+  if (ipc_id)
+    m_active_session = ipc_id;
+  if (m_ui) {
+    RECT anchor{};
+    if (_GetFocusAnchorRect(ipc_id, anchor)) {
+      if (ipc_id) {
+        SessionStatus& session_status = get_session_status(ipc_id);
+        session_status.input_pos = anchor;
+        session_status.has_input_pos = true;
+      }
+      m_ui->UpdateInputPosition(anchor);
+    }
+  }
+  if (ipc_id)
+    _UpdateUI(ipc_id);
 }
 
 void RimeWithWeaselHandler::FocusOut(DWORD param, WeaselSessionId ipc_id) {
-  DLOG(INFO) << "Focus out: ipc_id = " << ipc_id;
+  DLOG(INFO) << "Focus out: ipc_id = " << ipc_id
+             << ", m_active_session = " << m_active_session;
+  // Focus events from different clients are delivered on independent pipe
+  // threads, so a late FocusOut from the previous client must not hide or
+  // deactivate the session that just gained focus.
+  if (ipc_id != m_active_session)
+    return;
   if (m_ui)
     m_ui->Hide();
   m_active_session = 0;
@@ -368,14 +445,27 @@ void RimeWithWeaselHandler::UpdateInputPosition(RECT const& rc,
   DLOG(INFO) << "Update input position: (" << rc.left << ", " << rc.top
              << "), ipc_id = " << ipc_id
              << ", m_active_session = " << m_active_session;
-  if (m_ui)
-    m_ui->UpdateInputPosition(rc);
+  SessionStatus& session_status = get_session_status(ipc_id);
+  session_status.input_pos = rc;
+  session_status.has_input_pos = true;
   if (m_disabled)
     return;
-  if (m_active_session != ipc_id) {
-    _UpdateUI(ipc_id);
-    m_active_session = ipc_id;
+  if (ipc_id != m_active_session)
+    return;
+  if (!m_ui)
+    return;
+  // The server-side panel only renders transient tips, so a position that
+  // lands on a different monitor than the foreground window is either a late
+  // update from the previously focused app or a DPI-virtualized coordinate.
+  // Applying it would move the tip back to the old screen.
+  HWND fg = ::GetForegroundWindow();
+  if (fg && ::IsWindow(fg) &&
+      MonitorFromRect(&rc, MONITOR_DEFAULTTONEAREST) !=
+          MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST)) {
+    DLOG(INFO) << "Ignoring input position on a non-foreground monitor";
+    return;
   }
+  m_ui->UpdateInputPosition(rc);
 }
 
 std::string RimeWithWeaselHandler::m_message_type;

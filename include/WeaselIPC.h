@@ -142,6 +142,8 @@ class Client {
   void FocusIn();
   // 输入窗口失去焦点
   void FocusOut();
+  // 当前会话 id（0 表示尚未建立会话）
+  UINT GetSessionId() const;
   // 托盤菜單
   void TrayCommand(UINT menuId);
   // 读取server返回的数据

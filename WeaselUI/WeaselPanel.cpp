@@ -195,8 +195,13 @@ void WeaselPanel::ReleaseAllResources() {
 }
 
 void WeaselPanel::MoveTo(RECT rc) {
-  if (!m_hWnd || !m_layout || !m_pD2D || IsLoaderLockHeld())
+  if (!m_hWnd || IsLoaderLockHeld())
     return;
+  if (!m_layout || !m_pD2D) {
+    m_inputPos = rc;
+    m_inputPos.bottom += 6;
+    return;
+  }
   m_redraw_by_monitor_change = false;
   bool should_reset_sticky =
       (m_ctx.empty() || (abs(rc.left - m_inputPos.left) > 50) ||
@@ -866,6 +871,10 @@ void WeaselPanel::_HighlightRect(const RECT& rect,
 void WeaselPanel::_Reposition(bool adj) {
   if (!m_layout || !m_hWnd || !m_pD2D || IsLoaderLockHeld())
     return;
+  // Keep window geometry in the same per-monitor physical coordinate space the
+  // panel is created in, otherwise Win32 virtualizes GetWindowRect/SetWindowPos
+  // on the IPC worker thread and the window can be placed on the wrong monitor.
+  ThreadDpiAwarenessScope dpi_scope;
   RECT rcWorkArea;
   memset(&rcWorkArea, 0, sizeof(rcWorkArea));
   HMONITOR hMonitor = MonitorFromRect(&m_inputPos, MONITOR_DEFAULTTONEAREST);
