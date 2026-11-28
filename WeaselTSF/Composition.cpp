@@ -425,6 +425,8 @@ STDMETHODIMP WeaselTSF::OnCompositionTerminated(TfEditCookie ecWrite,
 
 void WeaselTSF::_AbortComposition(bool clear) {
   m_client.ClearComposition();
+  _hasPendingUI = false;
+  _pendingUIContext.reset();
   if (_IsComposing()) {
     _EndComposition(_pEditSessionContext, clear);
   } else {

@@ -256,6 +256,10 @@ void Client::FocusOut() {
   m_pImpl->FocusOut();
 }
 
+UINT Client::GetSessionId() const {
+  return m_pImpl->GetSessionId();
+}
+
 void Client::StartSession() {
   m_pImpl->StartSession();
 }

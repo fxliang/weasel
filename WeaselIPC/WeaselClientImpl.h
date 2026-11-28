@@ -26,6 +26,7 @@ class ClientImpl {
   void UpdateInputPosition(RECT const& rc);
   void FocusIn();
   void FocusOut();
+  UINT GetSessionId() const { return session_id; }
   void TrayCommand(UINT menuId);
   bool GetResponseData(ResponseHandler const& handler);
 

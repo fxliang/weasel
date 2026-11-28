@@ -13,6 +13,12 @@ STDMETHODIMP WeaselTSF::OnSetFocus(ITfDocumentMgr* pDocMgrFocus,
                                    ITfDocumentMgr* pDocMgrPrevFocus) {
   _InitTextEditSink(pDocMgrFocus);
 
+  if (pDocMgrFocus && !_IsComposing()) {
+    com_ptr<ITfContext> pContext;
+    if (pDocMgrFocus->GetTop(&pContext) == S_OK && pContext)
+      _UpdateCompositionWindow(pContext);
+  }
+
   com_ptr<ITfDocumentMgr> pCandidateListDocumentMgr;
   com_ptr<ITfContext> pTfContext = _GetUIContextDocument();
   if ((nullptr != pTfContext) &&
